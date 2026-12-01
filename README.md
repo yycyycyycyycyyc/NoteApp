@@ -15,6 +15,7 @@ You need Docker with the Compose plugin.
 ```
 git clone https://github.com/yycyycyycyycyyc/NoteApp.git notesapp
 cd notesapp
+cp .env.example .env      # create it first, then fill in POSTGRES_PASSWORD and SECRET_KEY
 python3 create_comment_key.py
 python3 create_export_key.py
 python3 create_jwt_secret.py
@@ -59,6 +60,7 @@ e.g. `bob` / `bobpw`.)
 - [Class 9 injection fix (SQL injection and command injection)](class9/README.md)
 - [Class 10 stored XSS fix](class10/README.md)
 - [Class 11 CSRF fix](class11/README.md)
+- [Class 12 secrets, permissions and container hardening](class12/README.md)
 
 To run the HTTPS lab configuration on Windows:
 

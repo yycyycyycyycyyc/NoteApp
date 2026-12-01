@@ -11,17 +11,20 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . /app
 
-# Create log / config / backup locations.
-# NOTE (flaw #6): these are world-readable/writable and the container stays root.
-RUN mkdir -p /var/log/notesapp /app/backups \
-    && printf 'DB_PASSWORD=notesapp_pg_pw_2024\n' > /app/config.env \
-    && printf '%s\n' '-- nightly dump of users table' \
-        'admin:admin123:admin' 'prof.turing:teach123:teacher' > /app/backups/users_backup.sql \
+# Least privilege (flaws #6 / #13 fixed):
+#  - a dedicated user that is NOT root (uid 10001);
+#  - the log is owned by that user and open to its owner only (0600);
+#  - no config.env and no password backup exist at all - a file that does not exist
+#    cannot leak. Secrets arrive as environment variables from .env at run time.
+RUN useradd --create-home --uid 10001 notesapp \
+    && mkdir -p /var/log/notesapp \
     && touch /var/log/notesapp/app.log \
-    && chmod -R 0777 /var/log/notesapp /app/backups \
-    && chmod 0666 /app/config.env
+    && chown -R notesapp:notesapp /var/log/notesapp \
+    && chmod 700 /var/log/notesapp \
+    && chmod 600 /var/log/notesapp/app.log
 
-# No USER directive on purpose: the container runs as root (flaw #6 / #13).
+# /app stays owned by root: the app can read its code but cannot rewrite it.
+USER notesapp
 
 EXPOSE 5000
 

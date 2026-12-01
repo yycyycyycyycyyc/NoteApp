@@ -28,15 +28,28 @@ from flask import (
 )
 
 # --- Configuration ------------------------------------------------------------
-# All configuration comes from the environment (set in docker-compose.yml).
+# All configuration comes from the environment (set in docker-compose.yml / .env).
+# Hostnames are not secrets, so they keep a harmless default. The three secrets
+# (flaw #12) have NO default: a secret written in code is a secret in Git.
 DB_HOST = os.environ.get("DB_HOST", "db")
 DB_NAME = os.environ.get("DB_NAME", "notesapp")
 DB_USER = os.environ.get("DB_USER", "notesapp")
-DB_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "notesapp_pg_pw_2024")
-JWT_SECRET = os.environ.get("JWT_SECRET", "")
+
+
+def _required_secret(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(
+            f"{name} is not set. Put it in .env (see .env.example) - never in code."
+        )
+    return value
+
+
+DB_PASSWORD = _required_secret("POSTGRES_PASSWORD")
+JWT_SECRET = _required_secret("JWT_SECRET")
 if len(JWT_SECRET) < 32:
     raise RuntimeError("JWT_SECRET must be a random value of at least 32 characters")
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-session-key")
+SECRET_KEY = _required_secret("SECRET_KEY")
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY

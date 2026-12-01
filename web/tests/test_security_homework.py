@@ -4,6 +4,8 @@ import unittest
 
 os.environ.setdefault("COMMENT_ENCRYPTION_KEY", base64.urlsafe_b64encode(b"C" * 32).decode())
 os.environ.setdefault("EXPORT_HMAC_KEY", "H" * 64)
+os.environ.setdefault("POSTGRES_PASSWORD", "test-pg-password")
+os.environ.setdefault("SECRET_KEY", "test-session-key")
 
 from comment_crypto import decrypt_comment, encrypt_comment
 from export_hmac import sign_csv, verify_csv

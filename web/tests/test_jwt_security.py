@@ -6,6 +6,8 @@ import os
 import unittest
 
 os.environ.setdefault("JWT_SECRET", "new-random-test-secret-0123456789abcdef0123456789abcdef")
+os.environ.setdefault("POSTGRES_PASSWORD", "test-pg-password")
+os.environ.setdefault("SECRET_KEY", "test-session-key")
 os.environ.setdefault("COMMENT_ENCRYPTION_KEY", base64.urlsafe_b64encode(b"C" * 32).decode())
 os.environ.setdefault("EXPORT_HMAC_KEY", "H" * 64)
 

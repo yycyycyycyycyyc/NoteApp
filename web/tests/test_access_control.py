@@ -4,6 +4,8 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("JWT_SECRET", "J" * 64)
+os.environ.setdefault("POSTGRES_PASSWORD", "test-pg-password")
+os.environ.setdefault("SECRET_KEY", "test-session-key")
 os.environ.setdefault(
     "COMMENT_ENCRYPTION_KEY", base64.urlsafe_b64encode(b"C" * 32).decode()
 )
