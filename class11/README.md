@@ -75,7 +75,11 @@ The first line inside each `<form method="post" …>`:
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 ```
 
-- `web/templates/teacher.html` - 1 form (the grade form)
+- `web/templates/teacher.html` - **2** forms (the grade form and the Class 4 "verify an exported
+  CSV" upload form). This app has one more POST form than the lab's reference app, and the first
+  version of this fix missed it: `/verify-export` is a POST too, so without the token the export
+  integrity check answered `400` and the feature stopped working. Caught on review, token added
+  and re-verified below.
 - `web/templates/admin.html` - 3 forms (delete, create, ping)
 
 Why Eve's page cannot simply copy the token: to read it she would have to **read a response
@@ -93,6 +97,9 @@ she can never read the stamp.
 | Admin *Add user* without the token | **`400`** |
 | Admin *Ping* with the token, `host=127.0.0.1` | `200`, normal ping output |
 | Admin *Ping* without the token | **`400`** |
+| Teacher *Verify an exported CSV* with the token, an untampered export | `200`; `Valid` |
+| Same form, export with one grade edited (`16.2` -> `10.0`) | `200`; `Rejected: the HMAC is missing or the file was changed.` |
+| Teacher *Verify an exported CSV* without the token | **`400`** |
 | Same stored-XSS comment from Class 10 | still escaped (`&lt;script&gt;…`), no live tag |
 
 The existing suite still passes: **13 tests run, 13 passed**.
