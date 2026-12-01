@@ -24,13 +24,19 @@ The file is gone from the working tree, and still readable from history:
 
 ```
 $ git show 9f1e9fe:web/config.py        # the commit that added it
-POSTGRES_PASSWORD = "notesapp_pg_pw_2024"
-JWT_SECRET = "s3cr3t"
-SECRET_KEY = "dev-session-key"
+# Central configuration for NotesApp.
+DB_HOST = "db"           DB_NAME = "notesapp"          DB_USER = "notesapp"
+POSTGRES_PASSWORD = "notesapp_pg_p••••••"
+JWT_SECRET = "s3cr••"
+SECRET_KEY = "dev-sess••••••"
 ```
 
 `git show aac1eb6^:web/config.py` prints the same bytes - the parent of the commit that deleted it
 is the last commit that still had it.
+
+**The values are truncated here on purpose.** A report that reprints a secret puts it straight back
+into Git - which is the flaw this class is about. That the command works is proved by the three locks
+being changed below, not by reprinting what they used to be.
 
 **Checkpoint:** deleting the file added a page saying "deleted". The old page is still in the
 notebook, and in every clone anyone ever made.
@@ -38,12 +44,14 @@ notebook, and in every clone anyone ever made.
 And it was moved, not removed - the old password was still live in the current tree:
 
 ```
-$ git grep -n "notesapp_pg_pw_2024"
-docker-compose.yml:7    POSTGRES_PASSWORD: notesapp_pg_pw_2024     # db
-docker-compose.yml:25   POSTGRES_PASSWORD: notesapp_pg_pw_2024     # web
-web/Dockerfile:17       printf 'DB_PASSWORD=notesapp_pg_pw_2024\n' > /app/config.env
-web/app.py:35           os.environ.get("POSTGRES_PASSWORD", "notesapp_pg_pw_2024")
+$ git grep -n "<old-db-password>"
+docker-compose.yml:7    POSTGRES_PASSWORD: <old-db-password>        # db
+docker-compose.yml:25   POSTGRES_PASSWORD: <old-db-password>        # web
+web/Dockerfile:17       printf 'DB_PASSWORD=<old-db-password>\n' > /app/config.env
+web/app.py:35           os.environ.get("POSTGRES_PASSWORD", "<old-db-password>")
 ```
+
+(Run with the real string; written as a placeholder here for the reason above.)
 
 Four lines in three files - plus one I did not expect: the Dockerfile **wrote the password into
 `/app/config.env` at build time**, so every image carried a copy of it as well.
@@ -64,7 +72,7 @@ the lock, not the hiding place, is what protects you.
 ### gitleaks (not installed here)
 
 Not available on the machine I used; the lab notes it would report "no leaks found" on the original
-app because `s3cr3t` and `notesapp_pg_pw_2024` look like ordinary words. A clean scan is not proof -
+app because the old values look like ordinary words. A clean scan is not proof -
 `git grep` for known values is the reliable check.
 
 ## Part 2 - Change the locks
@@ -73,9 +81,9 @@ Three new secrets, generated with `secrets.token_urlsafe` / `token_hex`, written
 
 | Name | Old value (public) | New |
 |---|---|---|
-| `POSTGRES_PASSWORD` | `notesapp_pg_pw_2024` | random, 24 bytes url-safe |
-| `JWT_SECRET` | `s3cr3t` | random, 32 bytes hex |
-| `SECRET_KEY` | `dev-session-key` | random, 32 bytes hex |
+| `POSTGRES_PASSWORD` | the leaked one (live in 4 lines) | random, 24 bytes url-safe |
+| `JWT_SECRET` | `s3cr••` (public since 9 Sept) | random, 32 bytes hex |
+| `SECRET_KEY` | the leaked one | random, 32 bytes hex |
 
 `git check-ignore -v .env` → `.gitignore:13:.env`, and `git status` never lists it. `.env.example`
 is committed with the five **names and no values**.
@@ -177,7 +185,7 @@ What I could verify on this machine (no Docker):
 | Check | Result |
 |---|---|
 | Every tracked file, grepped for the old DB password | none |
-| Every tracked file, grepped for `dev-session-key` | none |
+| Every tracked file, grepped for the old session key | none |
 | `.env` visible to Git | no - `git check-ignore` matches `.gitignore:13` |
 | `git status` | only the intended files; no `.env` |
 | App refuses to boot without the three secrets | `RuntimeError: POSTGRES_PASSWORD is not set` |
