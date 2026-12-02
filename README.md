@@ -62,6 +62,7 @@ e.g. `bob` / `bobpw`.)
 - [Class 10 stored XSS fix](class10/README.md)
 - [Class 11 CSRF fix](class11/README.md)
 - [Class 12 secrets, permissions and container hardening](class12/README.md)
+- [Class 13 rate limiting (brute force and credential stuffing)](class13/README.md)
 
 To run the HTTPS lab configuration on Windows:
 

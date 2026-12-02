@@ -195,12 +195,39 @@ def index():
     return redirect(url_for("login"))
 
 
+# --- Login attempt counter (flaw #5) ---
+# A wrong password must cost time. We keep, per key, the timestamps of the
+# recent wrong tries; older ones are forgotten, so the block lifts by itself.
+MAX_TRIES = 5       # wrong tries allowed for one account...
+MAX_TRIES_IP = 20   # ...per address (a whole classroom can share one address)
+WINDOW = 60         # ...in this many seconds
+_tries = {}         # key -> times of the recent wrong tries
+
+
+def recent_tries(key):
+    """The wrong tries for this key in the last WINDOW seconds."""
+    now = time.time()
+    _tries[key] = [t for t in _tries.get(key, []) if now - t < WINDOW]
+    return _tries[key]
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error = None
     if request.method == "POST":
         username = request.form.get("username", "")
         password = request.form.get("password", "")
+        # Two counters: this account, and this address. Check before the
+        # password, so a blocked request never costs an Argon2 verification.
+        user_key = "user:" + username
+        ip_key = "ip:" + (request.remote_addr or "")
+        if (
+            len(recent_tries(user_key)) >= MAX_TRIES
+            or len(recent_tries(ip_key)) >= MAX_TRIES_IP
+        ):
+            log(f"login blocked username={username!r}")
+            error = "Too many attempts. Wait one minute."
+            return render_template("login.html", error=error), 429
         # FIX #8: parameterised query. The username is bound as a value, so a
         # quote in it can no longer end the string literal and add SQL grammar
         # (no UNION, no comment-out, no error-based extraction).
@@ -242,6 +269,8 @@ def login():
             return redirect(url_for("index"))
         if not error:
             error = "Invalid credentials."
+        recent_tries(user_key).append(time.time())
+        recent_tries(ip_key).append(time.time())
         log(f"login failure username={username!r}")
     return render_template("login.html", error=error)
 
