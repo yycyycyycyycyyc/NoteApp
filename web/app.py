@@ -201,7 +201,10 @@ def index():
 MAX_TRIES = 5       # wrong tries allowed for one account...
 MAX_TRIES_IP = 20   # ...per address (a whole classroom can share one address)
 WINDOW = 60         # ...in this many seconds
+MAX_WAIT = 3600     # the backoff stops doubling here (one hour)
 _tries = {}         # key -> times of the recent wrong tries
+_cooldown = {}      # key -> the moment the current block ends
+_strikes = {}       # key -> how many blocks this key has collected
 
 
 def recent_tries(key):
@@ -209,6 +212,31 @@ def recent_tries(key):
     now = time.time()
     _tries[key] = [t for t in _tries.get(key, []) if now - t < WINDOW]
     return _tries[key]
+
+
+def wait_seconds(key):
+    """Exponential backoff: 60 s, then 120, 240, ... capped at MAX_WAIT.
+
+    A counter that always costs the same is a metronome: Eve waits it out and
+    comes back at exactly the same rate. A wait that doubles makes each burst
+    less worth sending.
+    """
+    return min(WINDOW * (2 ** _strikes.get(key, 0)), MAX_WAIT)
+
+
+def blocked_for(key):
+    """Seconds left on this key's cooldown, 0 if it is free."""
+    return max(0.0, _cooldown.get(key, 0) - time.time())
+
+
+def start_cooldown(key):
+    """Begin a cooldown for this key; return how long it will last."""
+    if blocked_for(key) <= 0:
+        wait = wait_seconds(key)
+        _cooldown[key] = time.time() + wait
+        _strikes[key] = min(_strikes.get(key, 0) + 1, 10)
+        return wait
+    return blocked_for(key)
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -221,12 +249,22 @@ def login():
         # password, so a blocked request never costs an Argon2 verification.
         user_key = "user:" + username
         ip_key = "ip:" + (request.remote_addr or "")
+        # A cooldown outlives the WINDOW: after five tries the block is longer
+        # than a minute, so the count alone would let Eve back in too early.
+        wait = max(blocked_for(user_key), blocked_for(ip_key))
+        if wait > 0:
+            log(f"login blocked username={username!r}")
+            error = f"Too many attempts. Wait {int(wait) + 1} seconds."
+            return render_template("login.html", error=error), 429
         if (
             len(recent_tries(user_key)) >= MAX_TRIES
             or len(recent_tries(ip_key)) >= MAX_TRIES_IP
         ):
+            wait = start_cooldown(
+                user_key if len(recent_tries(user_key)) >= MAX_TRIES else ip_key
+            )
             log(f"login blocked username={username!r}")
-            error = "Too many attempts. Wait one minute."
+            error = f"Too many attempts. Wait {int(wait) + 1} seconds."
             return render_template("login.html", error=error), 429
         # FIX #8: parameterised query. The username is bound as a value, so a
         # quote in it can no longer end the string literal and add SQL grammar
@@ -266,6 +304,9 @@ def login():
                 "user_id": row["id"], "username": row["username"], "role": row["role"],
             })
             log(f"login success user={row['username']} role={row['role']}")
+            # The right key pays off the debt: this account starts clean again.
+            _strikes.pop(user_key, None)
+            _cooldown.pop(user_key, None)
             return redirect(url_for("index"))
         if not error:
             error = "Invalid credentials."

@@ -22,8 +22,8 @@ Fix 1:     counter per account   -> guess.py answers: 200 x 5 , 429 x 195
 Fix 2:     counter per address   -> spray.py: FOUND 0 accounts
 Proof:     real alice login                 -> 302 (expect: 302)
            alice, right password, blocked   -> 429 (expect: 429)
-The price: Eve cannot read alice's grades, but she can keep alice out of her own account for a minute
-           at a time, from anywhere, for the price of five wrong passwords.
+The price: Eve cannot read alice's grades, but she can keep alice out of her own account for minutes
+           at a time - the wait doubles with every burst - from anywhere, for five wrong passwords.
 ```
 
 ## Part 1 - Two ways to guess
@@ -90,7 +90,8 @@ def recent_tries(key):
 ```
 
 The check goes **before** the password is looked at, so a blocked request costs no Argon2 work; the
-count goes where the failure is logged:
+count goes where the failure is logged (the shipped code adds the doubling wait from the optional
+section at the end on top of this):
 
 ```python
 user_key = "user:" + username
@@ -165,8 +166,8 @@ alice, one minute later                   -> 302   the lock opens by itself
 
 **The price:** the counter does not know who is typing. Five wrong passwords per minute per account is
 enough for Eve to keep alice out of her own account - indefinitely, if she is patient - while never
-learning alice's password. That is why the wait is one minute and not forever: the block has to expire
-by itself, or the fix becomes the attack.
+learning alice's password. That is why the block has to expire by itself - and why a *correct* login
+clears it (see the optional part): a lock that never lifts is not a fix, it is a second flaw.
 
 For the same reason, one improvement suggests itself (the optional part of the lab): key the per-account
 counter on `username + "@" + address`. Then Eve only locks alice out from Eve's own address - and an
@@ -176,7 +177,9 @@ limit has to exist as well.
 ## What changed
 
 `web/app.py` only: the `recent_tries` block above `@app.route("/login")`, the two-key check just under
-the two `request.form.get` lines, and two `append` calls above the existing failure log line.
+the two `request.form.get` lines, and two `append` calls above the existing failure log line. The
+optional part adds `_cooldown`, `_strikes`, `wait_seconds`, `blocked_for`, `start_cooldown`, and clears
+the debt on a successful login.
 
 One detail worth noting: the class 11 CSRF hook already skips the login endpoint
 (`request.endpoint != "login"`), because an anonymous client has no session token yet. So the lab's
@@ -184,6 +187,52 @@ scripts could POST to `/login` unchanged - otherwise every try would have answer
 reaching the password check.
 
 The three lab files (`passwords.txt`, `guess.py`, `spray.py`) and `users.txt` are not in the repository.
+
+## Optional - making the lock harder to use against alice
+
+A flat one-minute block is a metronome: Eve waits it out and comes back at exactly the same rate. So
+the wait doubles after each burst, and a correct login pays the debt off.
+
+```python
+MAX_WAIT = 3600
+_cooldown = {}   # key -> the moment the current block ends
+_strikes = {}    # key -> how many blocks this key has collected
+
+def wait_seconds(key):
+    return min(WINDOW * (2 ** _strikes.get(key, 0)), MAX_WAIT)
+```
+
+Measured with the window shrunk to 2 seconds so the growth is visible in real time (the shipped value
+is 60), five bursts of five wrong tries each:
+
+| burst | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| wait, window 2 s | 2 s | 4 s | 8 s | 16 s | 32 s |
+| wait, window 60 s | 1 min | 2 min | 4 min | 8 min | 16 min |
+
+At 60 s the fifth burst already blocks for a quarter of an hour and the sixth is capped at one hour.
+Eve's 200-password list is 20 bursts: **flat minute = 20 minutes total; doubling = about 21 hours** for
+the same list. After one bad morning, alice's own account is worth a 32-minute wait - the price of the
+design, now paid by the wrong person.
+
+Two checks on the backoff itself:
+
+```
+first burst after a fresh start   -> 200 x 5, 429 x 195   (the required checkpoint still holds)
+same run again, immediately       -> 200 x 429            (the cooldown outlives the window)
+alice logs in correctly           -> 302, then the next burst waits 2 s again, not 64
+```
+
+The last line is the one that matters: `_strikes` and `_cooldown` for that account are dropped on a
+successful login, so the debt is not permanent.
+
+**The variant I tested and did not ship**: keying the account counter on
+`username + "@" + address`. Eve then locks alice out only from her own address, so alice can still get
+in - which is exactly the trap. Eve with a thousand addresses gets the old behaviour back, which is why
+the per-address counter must stay. The flat-username key is the conservative choice: it protects the
+account even when the attacker moves.
+
+---
 
 ## How this was run
 
